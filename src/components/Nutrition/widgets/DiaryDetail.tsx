@@ -25,7 +25,7 @@ export const DiaryDetail = (props: { entries: DiaryEntry[], planValues: Nutritio
                     <TableRow key={entry.id}>
                         <TableCell>
                             {entry.amount}
-                            {entry.ingredient?.name}
+                            {entry.displayName}
                         </TableCell>
                         <TableCell align="right">{entry.nutritionalValues.energy}</TableCell>
                         <TableCell align="right">{entry.nutritionalValues.carbohydrates}</TableCell>

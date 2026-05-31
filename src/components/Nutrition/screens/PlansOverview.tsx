@@ -1,6 +1,5 @@
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
-import RestaurantIcon from "@mui/icons-material/Restaurant";
-import { Button, Divider, List, ListItem, ListItemButton, ListItemText, Paper, Stack } from "@mui/material";
+import { Divider, List, ListItem, ListItemButton, ListItemText, Paper, Stack } from "@mui/material";
 import { LoadingPlaceholder } from "@/core/ui/LoadingWidget/LoadingWidget";
 import { WgerContainerRightSidebar } from "@/core/ui/Widgets/Container";
 import { OverviewEmpty } from "@/core/ui/Widgets/OverviewEmpty";
@@ -14,24 +13,14 @@ import { makeLink, WgerLink } from "@/core/lib/url";
 
 export const PlansOverview = () => {
     const plansQuery = useFetchNutritionalPlansQuery();
-    const [t, i18n] = useTranslation();
+    const [t] = useTranslation();
 
-    const recipesUrl = `/${i18n.language}/nutrition/recipe/overview/`;
 
     return plansQuery.isLoading
         ? <LoadingPlaceholder />
         : <WgerContainerRightSidebar
             title={t("nutrition.plans")}
             mainContent={<Stack spacing={2}>
-                <Button
-                    variant="outlined"
-                    component="a"
-                    href={recipesUrl}
-                    startIcon={<RestaurantIcon />}
-                    sx={{ alignSelf: "flex-start" }}
-                >
-                    {t("nutrition.readyMadeMeals")}
-                </Button>
                 {plansQuery.data?.length === 0 && <OverviewEmpty />}
                 <PlanList plans={plansQuery.data!} />
             </Stack>

@@ -1,4 +1,4 @@
-import { Autocomplete, Button, InputAdornment, MenuItem, Select, Stack, TextField } from "@mui/material";
+import { Autocomplete, Button, FormControlLabel, InputAdornment, MenuItem, Select, Stack, Switch, TextField } from "@mui/material";
 import { DateTimePicker, LocalizationProvider } from "@mui/x-date-pickers";
 import { AdapterLuxon } from "@mui/x-date-pickers/AdapterLuxon";
 import { DiaryEntry } from "@/components/Nutrition/models/diaryEntry";
@@ -24,6 +24,15 @@ type NutritionDiaryEntryFormProps = {
     closeFn?: () => void,
 }
 
+// Parse an optional numeric form value ('' -> null)
+const toNumberOrNull = (value: unknown): number | null => {
+    if (value === '' || value === null || value === undefined) {
+        return null;
+    }
+    const n = Number(value);
+    return isNaN(n) ? null : n;
+};
+
 export const NutritionDiaryEntryForm = ({ planId, entry, mealId, meals, closeFn }: NutritionDiaryEntryFormProps) => {
 
     const meal = mealId === undefined ? null : mealId;
@@ -34,11 +43,12 @@ export const NutritionDiaryEntryForm = ({ planId, entry, mealId, meals, closeFn 
     const editDiaryQuery = useEditDiaryEntryQuery(planId);
     const [dateValue, setDateValue] = useState<DateTime | null>(entry ? DateTime.fromJSDate(entry.datetime) : DateTime.now());
     const [selectedMeal, setSelectedMeal] = useState<number | null>(meal);
+    const [isCustom, setIsCustom] = useState<boolean>(entry?.isCustom ?? false);
 
     const [selectedUnit, setSelectedUnit] = useState<NutritionWeightUnit | null>(entry?.weightUnit ?? null);
     const [weightUnits, setWeightUnits] = useState<NutritionWeightUnit[]>(entry?.ingredient?.weightUnits ?? []);
 
-    const validationSchema = yup.object({
+    const ingredientSchema = yup.object({
         amount: yup
             .number()
             .required(t('forms.fieldRequired'))
@@ -49,6 +59,17 @@ export const NutritionDiaryEntryForm = ({ planId, entry, mealId, meals, closeFn 
             .nullable()
             .moreThan(0, t('forms.fieldRequired'))
             .required(t('forms.fieldRequired')),
+        datetime: yup
+            .date()
+            .required(t('forms.fieldRequired')),
+    });
+
+    const customSchema = yup.object({
+        customEnergy: yup
+            .number()
+            .typeError(t('forms.fieldRequired'))
+            .required(t('forms.fieldRequired'))
+            .min(0, t('forms.minValue', { value: '0' })),
         datetime: yup
             .date()
             .required(t('forms.fieldRequired')),
@@ -66,39 +87,52 @@ export const NutritionDiaryEntryForm = ({ planId, entry, mealId, meals, closeFn 
     return (
         (<Formik
             initialValues={{
-                datetime: new Date(),
-                amount: 0,
-                ingredient: null,
+                datetime: entry?.datetime ?? new Date(),
+                amount: entry?.amount ?? 0,
+                ingredient: entry?.ingredientId ?? null,
+                customName: entry?.customName ?? '',
+                customEnergy: entry?.customEnergy ?? '',
+                customProtein: entry?.customProtein ?? '',
+                customCarbohydrates: entry?.customCarbohydrates ?? '',
+                customFat: entry?.customFat ?? '',
             }}
-            validationSchema={validationSchema}
+            validationSchema={isCustom ? customSchema : ingredientSchema}
             onSubmit={async (values) => {
 
-                // Make sure "amount" is a number
-                const newAmount = Number(values.amount);
+                const commonParams = {
+                    planId: planId,
+                    mealId: selectedMeal,
+                    datetime: values.datetime,
+                };
+
+                const buildEntry = () => {
+                    if (isCustom) {
+                        return {
+                            ...commonParams,
+                            ingredientId: null,
+                            amount: null,
+                            weightUnitId: null,
+                            weightUnit: null,
+                            customName: values.customName !== '' ? String(values.customName) : null,
+                            customEnergy: toNumberOrNull(values.customEnergy),
+                            customProtein: toNumberOrNull(values.customProtein),
+                            customCarbohydrates: toNumberOrNull(values.customCarbohydrates),
+                            customFat: toNumberOrNull(values.customFat),
+                        };
+                    }
+                    return {
+                        ...commonParams,
+                        amount: Number(values.amount),
+                        ingredientId: values.ingredient!,
+                        weightUnitId: selectedUnit?.id ?? null,
+                        weightUnit: selectedUnit,
+                    };
+                };
 
                 if (entry) {
-                    // Edit
-                    const newDiaryEntry = DiaryEntry.clone(entry, {
-                        mealId: selectedMeal,
-                        planId: planId,
-                        amount: newAmount,
-                        datetime: values.datetime,
-                        ingredientId: values.ingredient!,
-                        weightUnitId: selectedUnit?.id ?? null,
-                        weightUnit: selectedUnit,
-                    });
-                    editDiaryQuery.mutate(newDiaryEntry);
+                    editDiaryQuery.mutate(DiaryEntry.clone(entry, buildEntry()));
                 } else {
-                    // Add
-                    addDiaryQuery.mutate(new DiaryEntry({
-                        planId: planId,
-                        amount: newAmount,
-                        datetime: values.datetime,
-                        ingredientId: values.ingredient!,
-                        mealId: selectedMeal,
-                        weightUnitId: selectedUnit?.id ?? null,
-                        weightUnit: selectedUnit,
-                    }));
+                    addDiaryQuery.mutate(new DiaryEntry(buildEntry()));
                 }
 
                 // if closeFn is defined, close the modal (this form does not have to be displayed in one)
@@ -110,54 +144,103 @@ export const NutritionDiaryEntryForm = ({ planId, entry, mealId, meals, closeFn 
             {formik => (
                 <Form>
                     <Stack spacing={2}>
-                        <IngredientAutocompleter
-                            callback={(value: Ingredient | null) => {
-                                formik.setFieldTouched('ingredient', true);
-                                formik.setFieldValue('ingredient', value?.id ?? null);
-                                setWeightUnits(value?.weightUnits ?? []);
-                                setSelectedUnit(null);
-                            }}
-                            />
-                            {formik.touched.ingredient && formik.errors.ingredient && (
-                            <div style={{ color: 'crimson', fontSize: '0.7rem', marginLeft: '12px' }}>
-                                {formik.errors.ingredient}
-                            </div>
-                            )}
-                        <TextField
-                            fullWidth
-                            id="amount"
-                            label={'amount'}
-                            slotProps={{
-                                input: {
-                                    endAdornment: (
-                                        <InputAdornment position="end">
-                                            {weightUnits.length > 0 ? (
-                                                <Select
-                                                    variant="standard"
-                                                    disableUnderline
-                                                    value={selectedUnit?.id?.toString() ?? GRAM_UNIT_VALUE}
-                                                    onChange={(e) => handleUnitChange(e.target.value)}
-                                                >
-                                                    <MenuItem value={GRAM_UNIT_VALUE}>
-                                                        {t('nutrition.gramShort')}
-                                                    </MenuItem>
-                                                    {weightUnits.map(unit => (
-                                                        <MenuItem key={unit.id} value={unit.id.toString()}>
-                                                            {unit.name} ({unit.grams}g)
-                                                        </MenuItem>
-                                                    ))}
-                                                </Select>
-                                            ) : (
-                                                t('nutrition.gramShort')
-                                            )}
-                                        </InputAdornment>
-                                    )
-                                }
-                            }}
-                            error={formik.touched.amount && Boolean(formik.errors.amount)}
-                            helperText={formik.touched.amount && formik.errors.amount}
-                            {...formik.getFieldProps('amount')}
+                        <FormControlLabel
+                            control={
+                                <Switch
+                                    checked={isCustom}
+                                    onChange={(e) => setIsCustom(e.target.checked)}
+                                />
+                            }
+                            label={t('nutrition.customEntry')}
                         />
+
+                        {isCustom ? (
+                            <>
+                                <TextField
+                                    fullWidth
+                                    label={t('nutrition.customNameLabel')}
+                                    {...formik.getFieldProps('customName')}
+                                />
+                                <TextField
+                                    fullWidth
+                                    type="number"
+                                    label={t('nutrition.energy')}
+                                    error={formik.touched.customEnergy && Boolean(formik.errors.customEnergy)}
+                                    helperText={formik.touched.customEnergy && formik.errors.customEnergy}
+                                    {...formik.getFieldProps('customEnergy')}
+                                />
+                                <TextField
+                                    fullWidth
+                                    type="number"
+                                    label={t('nutrition.protein')}
+                                    {...formik.getFieldProps('customProtein')}
+                                />
+                                <TextField
+                                    fullWidth
+                                    type="number"
+                                    label={t('nutrition.carbohydrates')}
+                                    {...formik.getFieldProps('customCarbohydrates')}
+                                />
+                                <TextField
+                                    fullWidth
+                                    type="number"
+                                    label={t('nutrition.fat')}
+                                    {...formik.getFieldProps('customFat')}
+                                />
+                            </>
+                        ) : (
+                            <>
+                                <IngredientAutocompleter
+                                    callback={(value: Ingredient | null) => {
+                                        formik.setFieldTouched('ingredient', true);
+                                        formik.setFieldValue('ingredient', value?.id ?? null);
+                                        setWeightUnits(value?.weightUnits ?? []);
+                                        setSelectedUnit(null);
+                                    }}
+                                />
+                                {formik.touched.ingredient && formik.errors.ingredient && (
+                                    <div style={{ color: 'crimson', fontSize: '0.7rem', marginLeft: '12px' }}>
+                                        {formik.errors.ingredient}
+                                    </div>
+                                )}
+                                <TextField
+                                    fullWidth
+                                    id="amount"
+                                    label={'amount'}
+                                    slotProps={{
+                                        input: {
+                                            endAdornment: (
+                                                <InputAdornment position="end">
+                                                    {weightUnits.length > 0 ? (
+                                                        <Select
+                                                            variant="standard"
+                                                            disableUnderline
+                                                            value={selectedUnit?.id?.toString() ?? GRAM_UNIT_VALUE}
+                                                            onChange={(e) => handleUnitChange(e.target.value)}
+                                                        >
+                                                            <MenuItem value={GRAM_UNIT_VALUE}>
+                                                                {t('nutrition.gramShort')}
+                                                            </MenuItem>
+                                                            {weightUnits.map(unit => (
+                                                                <MenuItem key={unit.id} value={unit.id.toString()}>
+                                                                    {unit.name} ({unit.grams}g)
+                                                                </MenuItem>
+                                                            ))}
+                                                        </Select>
+                                                    ) : (
+                                                        t('nutrition.gramShort')
+                                                    )}
+                                                </InputAdornment>
+                                            )
+                                        }
+                                    }}
+                                    error={formik.touched.amount && Boolean(formik.errors.amount)}
+                                    helperText={formik.touched.amount && formik.errors.amount}
+                                    {...formik.getFieldProps('amount')}
+                                />
+                            </>
+                        )}
+
                         {mealObjs.length > 0 && <Autocomplete
                             value={selectedMeal}
                             options={mealObjs.map(e => e.id)}
